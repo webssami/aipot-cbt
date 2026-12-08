@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIPOT 2급 모의고사</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="logo" href="exam.html">AIPOT 2급 <span>모의고사</span></a>
+    </div>
+  </header>
+
+  <div id="config-error" class="config-error hidden" role="alert"></div>
+  <noscript><p class="config-error">이 페이지는 JavaScript가 켜져 있어야 사용할 수 있습니다.</p></noscript>
+
+  <main>
+
+    <!-- ============ 1. 시작 화면 ============ -->
+    <section id="view-home" class="view container">
+
+      <div id="resume-banner" class="banner hidden">
+        <div><strong id="resume-title"></strong> 시험이 진행 중입니다.</div>
+        <button type="button" id="btn-resume" class="btn primary">이어서 풀기</button>
+      </div>
+      <p id="home-notice" class="notice hidden" role="status"></p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="take" role="tab" aria-selected="true">시험 응시</button>
+        <button type="button" class="tab" data-tab="result" role="tab" aria-selected="false">내 결과 확인</button>
+      </div>
+
+      <!-- 시험 응시 -->
+      <div id="tab-take" class="card">
+        <form id="take-form" novalidate>
+          <h2 class="card-title">1. 응시할 회차 선택</h2>
+          <div id="exam-list" class="exam-list" role="radiogroup" aria-label="응시할 회차">
+            <p class="muted">불러오는 중…</p>
+          </div>
+
+          <h2 class="card-title">2. 응시자 정보 입력</h2>
+          <div class="form-grid">
+            <label class="field">
+              <span>이름</span>
+              <input id="in-name" type="text" maxlength="50" autocomplete="name" placeholder="홍길동">
+            </label>
+            <label class="field">
+              <span>이메일</span>
+              <input id="in-email" type="email" maxlength="100" autocomplete="email" placeholder="example@email.com">
+            </label>
+          </div>
+          <p class="hint">이름과 이메일은 점수 확인에 사용됩니다. 시작한 뒤에는 바꿀 수 없으니 정확히 입력해 주세요.</p>
+
+          <p id="take-error" class="error" role="alert"></p>
+          <button id="btn-start" type="submit" class="btn primary large" disabled>시험 시작</button>
+        </form>
+      </div>
+
+      <!-- 내 결과 확인 -->
+      <div id="tab-result" class="card hidden">
+        <form id="result-form" novalidate>
+          <h2 class="card-title">내 결과 확인</h2>
+          <p class="hint">시험 다음날부터(또는 답안이 공개된 뒤) 문제별 정답과 해설을 확인할 수 있습니다.</p>
+
+          <label class="field">
+            <span>회차</span>
+            <select id="result-exam" disabled>
+              <option value="">불러오는 중…</option>
+            </select>
+          </label>
+          <div class="form-grid">
+            <label class="field">
+              <span>이름</span>
+              <input id="result-name" type="text" maxlength="50" autocomplete="name" placeholder="응시할 때 입력한 이름">
+            </label>
+            <label class="field">
+              <span>이메일</span>
+              <input id="result-email" type="email" maxlength="100" autocomplete="email" placeholder="응시할 때 입력한 이메일">
+            </label>
+          </div>
+
+          <p id="result-msg" class="error" role="alert"></p>
+          <button id="btn-result" type="submit" class="btn primary large" disabled>결과 확인</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============ 2. 시험 화면 ============ -->
+    <section id="view-exam" class="view hidden">
+      <div class="exam-bar">
+        <div class="container bar-inner">
+          <div class="bar-left">
+            <div id="exam-title" class="exam-title"></div>
+            <div id="save-status" class="save-status" data-state="idle" aria-live="polite"></div>
+          </div>
+          <div class="bar-right">
+            <div id="progress-text" class="progress-text"></div>
+            <div class="timer-wrap" aria-label="남은 시간">
+              <span class="timer-label">남은 시간</span>
+              <span id="timer" class="timer">--:--</span>
+            </div>
+          </div>
+        </div>
+        <div class="progress"><div id="progress-fill" class="progress-fill"></div></div>
+      </div>
+
+      <div class="container exam-layout">
+        <div class="exam-main">
+          <div id="page-indicator" class="page-indicator"></div>
+          <div id="question-list"></div>
+
+          <div class="exam-nav">
+            <button type="button" id="btn-prev" class="btn">← 이전 페이지</button>
+            <span id="nav-page" class="nav-page"></span>
+            <div class="nav-right">
+              <button type="button" id="btn-next" class="btn primary">다음 페이지 →</button>
+              <button type="button" id="btn-submit" class="btn danger hidden">제출하기</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 답안체크표 (PC: 오른쪽 고정 / 모바일: 아래에서 열기) -->
+        <aside id="sheet" class="sheet" aria-label="답안체크표">
+          <div class="sheet-head">
+            <strong>답안체크표</strong>
+            <span id="sheet-count" class="muted"></span>
+          </div>
+          <div id="sheet-grid" class="sheet-grid"></div>
+          <div class="legend">
+            <span><i class="dot answered"></i>푼 문제</span>
+            <span><i class="dot"></i>안 푼 문제</span>
+            <span><i class="dot current"></i>현재 페이지</span>
+          </div>
+        </aside>
+      </div>
+
+      <button type="button" id="sheet-toggle" class="sheet-toggle">답안체크표</button>
+    </section>
+
+    <!-- ============ 3. 제출 완료 ============ -->
+    <section id="view-done" class="view container hidden">
+      <div class="card center">
+        <h2 class="done-title">제출이 완료되었습니다</h2>
+        <p id="done-name" class="muted"></p>
+        <p id="done-auto" class="notice hidden">시험 시간이 종료되어 자동으로 제출되었습니다.</p>
+        <div class="score-box">
+          <span id="done-score" class="score-num"></span>
+          <span class="score-unit">/ <span id="done-max"></span>점</span>
+        </div>
+        <p class="hint">문제별 정답과 해설은 답안이 공개된 뒤, 처음 화면의 [내 결과 확인]에서 이름과 이메일로 확인할 수 있습니다.</p>
+        <button type="button" id="btn-home" class="btn primary large">처음으로</button>
+      </div>
+    </section>
+
+    <!-- ============ 4. 결과(답안) 확인 ============ -->
+    <section id="view-result" class="view container hidden">
+      <div class="card">
+        <div class="result-head">
+          <div>
+            <h2 id="rs-title" class="card-title"></h2>
+            <p id="rs-name" class="muted"></p>
+            <p id="rs-summary" class="muted"></p>
+          </div>
+          <div class="score-box">
+            <span id="rs-score" class="score-num small"></span>
+          </div>
+        </div>
+        <button type="button" id="btn-result-back" class="btn">← 처음으로</button>
+      </div>
+      <div id="rs-items"></div>
+    </section>
+
+  </main>
+
+  <!-- 이미지 확대 -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="이미지 확대">
+    <button type="button" id="lb-close" class="lb-close" aria-label="닫기">×</button>
+    <img id="lb-img" alt="">
+  </div>
+
+  <!-- 확인창 -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-box">
+      <h3 id="modal-title"></h3>
+      <div id="modal-body" class="modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" id="modal-cancel" class="btn">취소</button>
+        <button type="button" id="modal-ok" class="btn primary">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.1"></script>
+  <script src="js/supabase.js"></script>
+  <script src="js/exam.js"></script>
+</body>
+</html>
