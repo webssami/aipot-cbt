@@ -236,12 +236,26 @@
       </div>
 
       <div class="field">
+        <span>문제 유형</span>
+        <div id="qe-type" class="type-radios" role="radiogroup" aria-label="문제 유형">
+          <label class="ans-radio wide"><input type="radio" name="qe-type" value="choice" checked><span>객관식 (보기 4개)</span></label>
+          <label class="ans-radio wide"><input type="radio" name="qe-type" value="short"><span>주관식 (직접 입력)</span></label>
+        </div>
+      </div>
+
+      <div class="field" id="qe-choice-part">
         <span>보기 <em class="req">4개 모두 · 글자 또는 이미지 중 하나 이상</em></span>
         <div id="qe-choices" class="choice-edit-list"></div>
       </div>
 
+      <label class="field hidden" id="qe-short-part">
+        <span>인정하는 정답 <em class="req">한 줄에 하나씩 · 최대 10개</em></span>
+        <textarea id="qe-accepted" rows="4" maxlength="2000" placeholder="예)&#10;프롬프트 엔지니어링&#10;Prompt Engineering"></textarea>
+        <small class="hint">학생 답과 이 중 하나가 같으면 정답입니다. 띄어쓰기와 영문 대소문자는 구분하지 않습니다. (한 줄 100자 이내)</small>
+      </label>
+
       <div class="form-grid three">
-        <div class="field">
+        <div class="field" id="qe-answer-part">
           <span>정답 <em class="req">필수</em></span>
           <div id="qe-answer" class="answer-radios" role="radiogroup" aria-label="정답 번호"></div>
         </div>

@@ -15,6 +15,7 @@
 const db = createDb({ persistSession: true, autoRefreshToken: true, detectSessionInUrl: false });
 
 const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const state = {
   exams: [],
@@ -50,6 +51,28 @@ function h(tag, attrs, ...children) {
     node.append(c.nodeType ? c : document.createTextNode(String(c)));
   }
   return node;
+}
+
+/* 주관식 비교용 글자 정리 (공백 모두 제거 + 소문자 + 유니코드 정리)
+   ※ SQL 06번의 _norm_answer 와 같은 규칙입니다. 한쪽만 바꾸지 마세요. */
+function normAnswer(v) {
+  return String(v == null ? '' : v).normalize('NFC').toLowerCase().replace(/[ \t\r\n\u00a0\u3000\u200b\ufeff]+/g, '');
+}
+
+// 한 문제에 대한 응시자 답(v)이 정답인지 (객관식/주관식 공통)
+function isCorrectAnswer(q, v) {
+  if (q.q_type === 'short') {
+    const mine = normAnswer(v);
+    return mine !== '' && (q.accepted_answers || []).some((a) => normAnswer(a) === mine);
+  }
+  return v !== null && v !== undefined && typeof v !== 'string' && Number(v) === q.answer;
+}
+
+// 응시자 답이 비어 있는지
+function isBlankAnswer(q, v) {
+  if (q.q_type === 'short') return normAnswer(v) === '';
+  const n = Number(v);
+  return typeof v === 'string' || !Number.isInteger(n) || n < 1 || n > 4;
 }
 
 function fmtNum(n) {

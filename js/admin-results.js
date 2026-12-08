@@ -93,7 +93,7 @@ const ResultsView = (() => {
       fetchAll(() => db.from('submissions')
         .select('id,name,email,answers,started_at,submitted_at,total_score,max_score,auto_submitted')
         .eq('exam_id', examId).order('id')),
-      fetchAll(() => db.from('questions').select('id,q_no,question,answer,score').eq('exam_id', examId).order('q_no'))
+      fetchAll(() => db.from('questions').select('id,q_no,q_type,question,answer,accepted_answers,score').eq('exam_id', examId).order('q_no'))
     ]);
     R.loading = false;
     if (examId !== R.examId) return;       // 불러오는 동안 다른 회차로 바뀐 경우
@@ -115,10 +115,10 @@ const ResultsView = (() => {
   function enrich(s) {
     const ans = s.answers && typeof s.answers === 'object' ? s.answers : {};
     let correct = 0;
-    for (const q of R.questions) if (Number(ans[String(q.q_no)]) === q.answer) correct++;
+    for (const q of R.questions) if (isCorrectAnswer(q, ans[String(q.q_no)])) correct++;
     const submitted = !!s.submitted_at;
     // 현재 정답·배점 기준으로 다시 계산한 점수 (저장된 점수와 다르면 재채점이 필요한 상태)
-    const calc = R.questions.reduce((t, q) => t + (Number(ans[String(q.q_no)]) === q.answer ? Number(q.score) : 0), 0);
+    const calc = R.questions.reduce((t, q) => t + (isCorrectAnswer(q, ans[String(q.q_no)]) ? Number(q.score) : 0), 0);
     const calcMax = R.questions.reduce((t, q) => t + Number(q.score), 0);
     const stale = submitted && (Math.abs(calc - Number(s.total_score)) > 0.001 || Math.abs(calcMax - Number(s.max_score)) > 0.001);
     return {
@@ -247,15 +247,16 @@ const ResultsView = (() => {
     const wrongOnly = $('#detail-wrong-only').checked;
     const trs = [];
     for (const q of R.questions) {
-      const my = Number(s.answers[String(q.q_no)]);
-      const blank = !Number.isInteger(my) || my < 1 || my > 4;
-      const ok = !blank && my === q.answer;
+      const raw = s.answers[String(q.q_no)];
+      const isShortQ = q.q_type === 'short';
+      const blank = isBlankAnswer(q, raw);
+      const ok = !blank && isCorrectAnswer(q, raw);
       if (wrongOnly && ok) continue;
       trs.push(h('tr', { class: blank ? 'row-blank' : (ok ? '' : 'row-bad') },
         h('td', { class: 'num', text: String(q.q_no) }),
         h('td', { class: 'q-cell', text: q.question }),
-        h('td', { class: 'ctr', text: blank ? '-' : MARKS[my - 1] }),
-        h('td', { class: 'ctr', text: MARKS[q.answer - 1] }),
+        h('td', { class: 'ctr', text: blank ? '-' : (isShortQ ? String(raw) : MARKS[Number(raw) - 1]) }),
+        h('td', { class: 'ctr', text: isShortQ ? (q.accepted_answers || []).join(' / ') : MARKS[q.answer - 1] }),
         h('td', { class: 'ctr' }, h('span', { class: 'res ' + (blank ? 'blank' : (ok ? 'ok' : 'bad')), text: blank ? '미응답' : (ok ? '정답' : '오답') })),
         h('td', { class: 'num', text: `${fmtNum(ok ? q.score : 0)} / ${fmtNum(q.score)}` })));
     }
@@ -323,7 +324,7 @@ const ResultsView = (() => {
     const rows = visibleRows();
     if (rows.length === 0) { showNotice('내려받을 응시 기록이 없습니다.', true); return; }
     const header = ['이름', '이메일', '점수', '만점', '정답 수', '문항 수', '상태', '시작 시각', '제출 시각', '소요 시간(초)']
-      .concat(R.questions.map((q) => `${q.q_no}번 선택`));
+      .concat(R.questions.map((q) => `${q.q_no}번 ${q.q_type === 'short' ? '답(주관식)' : '선택'}`));
     const lines = [header];
     for (const s of rows) {
       lines.push([
@@ -334,8 +335,9 @@ const ResultsView = (() => {
         fmtFullTime(s.started_at), fmtFullTime(s.submitted_at),
         s.duration === null ? '' : Math.round(s.duration)
       ].concat(R.questions.map((q) => {
-        const v = Number(s.answers[String(q.q_no)]);
-        return Number.isInteger(v) && v >= 1 && v <= 4 ? v : '';
+        const raw = s.answers[String(q.q_no)];
+        if (isBlankAnswer(q, raw)) return '';
+        return q.q_type === 'short' ? String(raw).trim() : Number(raw);
       })));
     }
     const text = '﻿' + lines.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';

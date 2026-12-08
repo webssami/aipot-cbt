@@ -138,14 +138,19 @@ const QuestionsView = (() => {
   }
 
   function renderRow(q, idx) {
-    const imgCount = (q.images || []).length + (q.choices || []).filter((c) => c && c.image).length;
+    const imgCount = (q.images || []).length + (q.q_type === 'short' ? [] : (q.choices || [])).filter((c) => c && c.image).length;
     const subs = subCount();
     return h('div', { class: 'q-row' },
       h('div', { class: 'q-row-no', text: String(q.q_no) }),
       h('div', { class: 'q-row-body' },
         h('div', { class: 'q-row-text', text: q.question }),
         h('div', { class: 'q-row-meta' },
-          h('span', { class: 'chip ok', text: `정답 ${MARKS[q.answer - 1] || q.answer}` }),
+          q.q_type === 'short'
+            ? h('span', { class: 'chip', text: '주관식' })
+            : null,
+          q.q_type === 'short'
+            ? h('span', { class: 'chip ok', text: `정답 ${(q.accepted_answers || []).slice(0, 2).join(' / ')}${(q.accepted_answers || []).length > 2 ? ' 외' : ''}` })
+            : h('span', { class: 'chip ok', text: `정답 ${MARKS[q.answer - 1] || q.answer}` }),
           h('span', { class: 'chip', text: `${fmtNum(q.score)}점` }),
           imgCount ? h('span', { class: 'chip', text: `이미지 ${imgCount}` }) : null,
           q.passage ? h('span', { class: 'chip', text: '추가 지문' }) : null,
@@ -312,6 +317,7 @@ const QuestionsView = (() => {
         return { text: c.text || '', image: c.image || '' };
       }),
       answer: q ? q.answer : null,
+      type: q && q.q_type === 'short' ? 'short' : 'choice',
       orig: q || null
     };
     Q.editor = E;
@@ -327,6 +333,8 @@ const QuestionsView = (() => {
     renderQuestionImages();
     renderChoiceEditors();
     renderAnswerRadios();
+    $('#qe-accepted').value = q && q.q_type === 'short' ? (q.accepted_answers || []).join('\n') : '';
+    applyType();
     $('#q-modal').classList.remove('hidden');
     $('#qe-question').focus();
   }
@@ -392,6 +400,27 @@ const QuestionsView = (() => {
     }));
   }
 
+  // 문제 유형에 맞게 입력 칸을 보였다/숨겼다 합니다.
+  function applyType() {
+    const isShort = Q.editor.type === 'short';
+    $$('input[name="qe-type"]').forEach((r) => { r.checked = r.value === Q.editor.type; });
+    $('#qe-choice-part').classList.toggle('hidden', isShort);
+    $('#qe-answer-part').classList.toggle('hidden', isShort);
+    $('#qe-short-part').classList.toggle('hidden', !isShort);
+  }
+
+  // 한 줄에 하나씩 적은 정답을 정리합니다. (빈 줄 제거, 같은 답(공백·대소문자 무시) 중복 제거)
+  function parseAccepted(text) {
+    const seen = new Set(), out = [];
+    for (const line of String(text).split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t) continue;
+      const k = normAnswer(t);
+      if (k && !seen.has(k)) { seen.add(k); out.push(t); }
+    }
+    return out;
+  }
+
   function closeEditor() {
     $('#q-modal').classList.add('hidden');
     Q.editor = null;
@@ -406,11 +435,19 @@ const QuestionsView = (() => {
     const score = Number($('#qe-score').value);
 
     if (!question) return { error: '문제 지문을 입력해 주세요.', focus: '#qe-question' };
-    for (let i = 0; i < 4; i++) {
-      const c = E.choices[i];
-      if (!c.text.trim() && !c.image) return { error: `보기 ${i + 1}번에 글자나 이미지를 넣어 주세요.` };
+    let accepted = [];
+    if (E.type === 'short') {
+      accepted = parseAccepted($('#qe-accepted').value);
+      if (accepted.length === 0) return { error: '인정하는 정답을 한 줄에 하나씩 1개 이상 입력해 주세요.', focus: '#qe-accepted' };
+      if (accepted.length > 10) return { error: '인정하는 정답은 최대 10개까지입니다.', focus: '#qe-accepted' };
+      if (accepted.some((a) => a.length > 100)) return { error: '정답 한 줄은 100자 이내로 입력해 주세요.', focus: '#qe-accepted' };
+    } else {
+      for (let i = 0; i < 4; i++) {
+        const c = E.choices[i];
+        if (!c.text.trim() && !c.image) return { error: `보기 ${i + 1}번에 글자나 이미지를 넣어 주세요.` };
+      }
+      if (!E.answer) return { error: '정답 번호를 선택해 주세요.' };
     }
-    if (!E.answer) return { error: '정답 번호를 선택해 주세요.' };
     if (!Number.isFinite(score) || score < 0 || score > 100 || Math.round(score * 10) / 10 !== score) {
       return { error: '배점은 0~100 사이로, 소수 첫째 자리까지만 입력해 주세요.', focus: '#qe-score' };
     }
@@ -419,8 +456,10 @@ const QuestionsView = (() => {
         question,
         passage: passage || null,
         images: E.images.slice(),
-        choices: E.choices.map((c) => ({ text: c.text.trim(), image: c.image || '' })),
-        answer: E.answer,
+        q_type: E.type,
+        choices: E.type === 'short' ? [] : E.choices.map((c) => ({ text: c.text.trim(), image: c.image || '' })),
+        answer: E.type === 'short' ? null : E.answer,
+        accepted_answers: E.type === 'short' ? accepted : [],
         score,
         explanation: explanation || null
       }
@@ -497,12 +536,17 @@ const QuestionsView = (() => {
             c && c.text ? h('span', { class: 'choice-text', text: c.text }) : null,
             src ? h('img', { class: 'choice-img', src, alt: `보기 ${i + 1} 이미지` }) : null)));
     });
+    const body = d.q_type === 'short'
+      ? h('div', { class: 'short-wrap' },
+          h('input', { type: 'text', class: 'short-input', placeholder: '정답을 입력하세요', disabled: true }),
+          h('p', { class: 'short-hint', text: `인정하는 정답: ${(d.accepted_answers || []).join('  /  ')}` }))
+      : h('div', { class: 'choices' + (hasImage ? ' has-image' : '') }, choices);
     return h('article', { class: 'q-card' },
       h('div', { class: 'q-head' }, h('span', { class: 'q-no', text: d.q_no ? `문제 ${d.q_no}` : '문제' })),
       h('p', { class: 'q-text', text: d.question }),
       d.passage ? h('div', { class: 'q-passage', text: d.passage }) : null,
       images.length ? h('div', { class: 'q-images' }, images) : null,
-      h('div', { class: 'choices' + (hasImage ? ' has-image' : '') }, choices),
+      body,
       d.explanation ? h('div', { class: 'explain' }, h('strong', { text: '해설 (시험 다음날 공개)' }), h('p', { text: d.explanation })) : null);
   }
 
@@ -524,7 +568,7 @@ const QuestionsView = (() => {
      CSV: 양식 / 읽기 / 등록
      --------------------------------------------------------------- */
   const CSV_HEADERS = ['지문', '추가지문', '문제이미지', '보기1', '보기2', '보기3', '보기4',
-    '보기1이미지', '보기2이미지', '보기3이미지', '보기4이미지', '정답', '배점', '해설'];
+    '보기1이미지', '보기2이미지', '보기3이미지', '보기4이미지', '정답', '배점', '해설', '유형'];
 
   function csvCell(v) {
     const s = v === null || v === undefined ? '' : String(v);
@@ -545,9 +589,10 @@ const QuestionsView = (() => {
   function onCsvTemplate() {
     download('aipot-question-template.csv', toCsv([   // 파일 이름은 영문으로 (한글 이름은 일부 환경에서 깨질 수 있음)
       CSV_HEADERS,
-      ['인공지능(AI)에 대한 설명으로 알맞은 것은?', '', '', '사람의 지능적 활동을 컴퓨터로 구현한 기술', '저장 공간을 늘리는 기술', '인터넷 속도를 높이는 기술', '문서를 인쇄하는 기술', '', '', '', '', '1', '5', '인공지능은 인간의 학습·추론 능력을 컴퓨터로 구현한 기술입니다.'],
-      ['다음 프롬프트에 대한 설명으로 알맞은 것은?', '"아래 글을 3줄로 요약해줘"\n(줄바꿈이 있는 지문은 따옴표로 감쌉니다)', '', '출력 분량을 지정했다', '역할을 지정했다', '예시를 제시했다', '아무 조건이 없다', '', '', '', '', '1', '5', ''],
-      ['이미지가 있는 문제 예시 (이미지 칸에는 https 주소만 넣을 수 있습니다. 여러 장은 | 로 구분)', '', 'https://example.com/q3.png', 'A', 'B', 'C', 'D', '', '', '', '', '2', '5', '']
+      ['인공지능(AI)에 대한 설명으로 알맞은 것은?', '', '', '사람의 지능적 활동을 컴퓨터로 구현한 기술', '저장 공간을 늘리는 기술', '인터넷 속도를 높이는 기술', '문서를 인쇄하는 기술', '', '', '', '', '1', '5', '인공지능은 인간의 학습·추론 능력을 컴퓨터로 구현한 기술입니다.', '객관식'],
+      ['다음 프롬프트에 대한 설명으로 알맞은 것은?', '"아래 글을 3줄로 요약해줘"\n(줄바꿈이 있는 지문은 따옴표로 감쌉니다)', '', '출력 분량을 지정했다', '역할을 지정했다', '예시를 제시했다', '아무 조건이 없다', '', '', '', '', '1', '5', '', '객관식'],
+      ['이미지가 있는 문제 예시 (이미지 칸에는 https 주소만 넣을 수 있습니다. 여러 장은 | 로 구분)', '', 'https://example.com/q3.png', 'A', 'B', 'C', 'D', '', '', '', '', '2', '5', '', '객관식'],
+      ['주관식 예시: 생성형 AI에게 원하는 결과를 얻기 위해 지시문을 설계하는 일을 무엇이라 하는가? (보기 칸은 비웁니다. 정답 칸에 인정할 답을 | 로 구분해 적습니다)', '', '', '', '', '', '', '', '', '', '', '프롬프트 엔지니어링|프롬프트엔지니어링|Prompt Engineering', '5', '띄어쓰기와 영문 대소문자는 구분하지 않습니다.', '주관식']
     ]));
   }
 
@@ -587,7 +632,8 @@ const QuestionsView = (() => {
     i1: ['보기1이미지'], i2: ['보기2이미지'], i3: ['보기3이미지'], i4: ['보기4이미지'],
     answer: ['정답', 'answer'],
     score: ['배점', 'score'],
-    explanation: ['해설', 'explanation']
+    explanation: ['해설', 'explanation'],
+    type: ['유형', '문제유형', 'type']
   };
 
   function convertCsv(rows) {
@@ -599,7 +645,7 @@ const QuestionsView = (() => {
       const idx = header.findIndex((x) => names.includes(x));
       if (idx >= 0) col[key] = idx;
     }
-    const need = [['question', '지문'], ['c1', '보기1'], ['c2', '보기2'], ['c3', '보기3'], ['c4', '보기4'], ['answer', '정답']];
+    const need = [['question', '지문'], ['answer', '정답']];
     const miss = need.filter(([k]) => col[k] === undefined).map(([, n]) => n);
     if (miss.length) return { errors: [`첫 줄(제목 줄)에 다음 칸이 없습니다: ${miss.join(', ')}. [CSV 양식 받기]의 양식을 사용해 주세요.`], items: [] };
 
@@ -616,17 +662,29 @@ const QuestionsView = (() => {
       const question = get(r, 'question');
       if (!question) e.push('지문이 비어 있습니다');
 
-      const choices = [1, 2, 3, 4].map((n) => {
-        const text = get(r, 'c' + n), image = get(r, 'i' + n);
-        if (!text && !image) e.push(`보기${n}이 비어 있습니다`);
-        if (image && !urlOk(image)) e.push(`보기${n}이미지는 https:// 주소여야 합니다`);
-        return { text, image };
-      });
+      const typeRaw = get(r, 'type').replace(/\s+/g, '').toLowerCase();
+      let qType = 'choice';
+      if (typeRaw === '주관식' || typeRaw === '주관' || typeRaw === 'short') qType = 'short';
+      else if (typeRaw !== '' && typeRaw !== '객관식' && typeRaw !== '객관' && typeRaw !== 'choice') e.push('유형은 "객관식" 또는 "주관식"이어야 합니다');
 
-      const ansRaw = get(r, 'answer');
-      const ansMap = { '①': 1, '②': 2, '③': 3, '④': 4 };
-      const answer = ansMap[ansRaw] || Number(ansRaw);
-      if (!Number.isInteger(answer) || answer < 1 || answer > 4) e.push('정답은 1~4 중 하나여야 합니다');
+      let choices = [], answer = null, accepted = [];
+      if (qType === 'short') {
+        accepted = parseAccepted(get(r, 'answer').split('|').join('\n'));
+        if (accepted.length === 0) e.push('주관식은 정답 칸에 인정할 답을 적어 주세요 (여러 개는 | 로 구분)');
+        if (accepted.length > 10) e.push('인정하는 정답은 최대 10개까지입니다');
+        if (accepted.some((a) => a.length > 100)) e.push('정답 하나는 100자 이내여야 합니다');
+      } else {
+        choices = [1, 2, 3, 4].map((n) => {
+          const text = get(r, 'c' + n), image = get(r, 'i' + n);
+          if (!text && !image) e.push(`보기${n}이 비어 있습니다`);
+          if (image && !urlOk(image)) e.push(`보기${n}이미지는 https:// 주소여야 합니다`);
+          return { text, image };
+        });
+        const ansRaw = get(r, 'answer');
+        const ansMap = { '①': 1, '②': 2, '③': 3, '④': 4 };
+        answer = ansMap[ansRaw] || Number(ansRaw);
+        if (!Number.isInteger(answer) || answer < 1 || answer > 4) e.push('정답은 1~4 중 하나여야 합니다');
+      }
 
       const scoreRaw = get(r, 'score');
       let score = 5;
@@ -641,7 +699,7 @@ const QuestionsView = (() => {
 
       if (e.length) { errors.push(`${line}행: ${e.join(', ')}`); continue; }
       items.push({
-        question, passage: get(r, 'passage') || null, images, choices, answer, score,
+        question, passage: get(r, 'passage') || null, images, q_type: qType, choices, answer, accepted_answers: accepted, score,
         explanation: get(r, 'explanation') || null
       });
     }
@@ -683,7 +741,7 @@ const QuestionsView = (() => {
         h('tbody', null, items.slice(0, 8).map((it, i) => h('tr', null,
           h('td', { text: String(Q.list.length + i + 1) }),
           h('td', { text: it.question.length > 50 ? it.question.slice(0, 50) + '…' : it.question }),
-          h('td', { class: 'ctr', text: MARKS[it.answer - 1] }),
+          h('td', { class: 'ctr', text: it.q_type === 'short' ? `${it.accepted_answers[0]}${it.accepted_answers.length > 1 ? ' 외' : ''} (주관식)` : MARKS[it.answer - 1] }),
           h('td', { class: 'num', text: fmtNum(it.score) })))))));
       if (items.length > 8) nodes.push(h('p', { class: 'hint', text: `미리보기는 8문제까지만 보여 줍니다. (전체 ${items.length}문제)` }));
       Q.csvRows = items;
@@ -711,7 +769,8 @@ const QuestionsView = (() => {
     const rows = Q.csvRows.map((it, i) => ({
       exam_id: Q.examId, q_no: start + i + 1,
       question: it.question, passage: it.passage, images: it.images,
-      choices: it.choices, answer: it.answer, score: it.score, explanation: it.explanation
+      q_type: it.q_type, choices: it.choices, answer: it.answer, accepted_answers: it.accepted_answers,
+      score: it.score, explanation: it.explanation
     }));
     const { error } = await db.from('questions').insert(rows);    // 한 번에 넣기 때문에 실패하면 하나도 등록되지 않습니다.
     Q.busy = false;
@@ -741,6 +800,11 @@ const QuestionsView = (() => {
   $('#q-btn-csv').addEventListener('click', openCsv);
   $('#q-btn-csv-template').addEventListener('click', onCsvTemplate);
 
+  $$('input[name="qe-type"]').forEach((r) => r.addEventListener('change', () => {
+    if (!Q.editor || !r.checked) return;
+    Q.editor.type = r.value;
+    applyType();
+  }));
   $('#q-form').addEventListener('submit', onEditorSave);
   $('#qe-cancel').addEventListener('click', closeEditor);
   $('#qe-preview').addEventListener('click', onEditorPreview);

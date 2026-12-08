@@ -349,13 +349,29 @@ async function onStart(e) {
    2. 시험 화면
    ===================================================================== */
 
+const SHORT_MAX = 200;   // 주관식 답 최대 글자 수 (서버 검사와 같은 값)
+
+function isShort(q) { return q && q.q_type === 'short'; }
+
+// 답을 했는지: 객관식은 번호가 있으면, 주관식은 공백 아닌 글자가 있으면
+function isAnswered(v) {
+  if (v == null) return false;
+  if (typeof v === 'string') return v.trim() !== '';
+  return true;
+}
+
 function cleanAnswers(raw, questions) {
-  const valid = new Set(questions.map((q) => String(q.q_no)));
+  const type = new Map(questions.map((q) => [String(q.q_no), q.q_type === 'short' ? 'short' : 'choice']));
   const out = {};
   if (raw && typeof raw === 'object') {
     for (const [k, v] of Object.entries(raw)) {
-      const n = Number(v);
-      if (valid.has(k) && Number.isInteger(n) && n >= 1 && n <= 4) out[k] = n;
+      if (!type.has(k)) continue;
+      if (type.get(k) === 'short') {
+        if (typeof v === 'string' && v.trim() !== '') out[k] = v.slice(0, SHORT_MAX);
+      } else {
+        const n = Number(v);
+        if (typeof v !== 'string' && Number.isInteger(n) && n >= 1 && n <= 4) out[k] = n;
+      }
     }
   }
   return out;
@@ -423,8 +439,25 @@ function renderQuestionCard(q) {
     h('p', { class: 'q-text', text: q.question }),
     q.passage ? h('div', { class: 'q-passage', text: q.passage }) : null,
     images.length ? h('div', { class: 'q-images' }, images) : null,
-    h('div', { class: 'choices' + (hasImage ? ' has-image' : ''), role: 'group', 'aria-label': `문제 ${q.q_no} 보기` },
-      choices.map((c, i) => renderChoice(q, c || {}, i + 1)))
+    isShort(q)
+      ? renderShortInput(q)
+      : h('div', { class: 'choices' + (hasImage ? ' has-image' : ''), role: 'group', 'aria-label': `문제 ${q.q_no} 보기` },
+          choices.map((c, i) => renderChoice(q, c || {}, i + 1)))
+  );
+}
+
+function renderShortInput(q) {
+  const input = h('input', {
+    type: 'text', class: 'short-input', maxlength: String(SHORT_MAX), autocomplete: 'off',
+    autocapitalize: 'off', spellcheck: 'false', placeholder: '정답을 입력하세요',
+    'aria-label': `문제 ${q.q_no} 주관식 답`,
+    oninput: () => setTextAnswer(q.q_no, input.value)
+  });
+  const saved = state.answers[q.q_no];
+  if (typeof saved === 'string') input.value = saved;
+  return h('div', { class: 'short-wrap' },
+    input,
+    h('p', { class: 'short-hint', text: '주관식 문제입니다. 띄어쓰기와 영문 대소문자는 구분하지 않습니다.' })
   );
 }
 
@@ -454,7 +487,7 @@ function refreshCard(qNo) {
   const card = document.getElementById('q-' + qNo);
   if (!card) return;
   const sel = state.answers[qNo];
-  card.classList.toggle('answered', sel != null);
+  card.classList.toggle('answered', isAnswered(sel));
   card.querySelectorAll('.choice').forEach((btn) => {
     const on = Number(btn.dataset.choice) === sel;
     btn.classList.toggle('selected', on);
@@ -466,6 +499,18 @@ function setAnswer(qNo, n) {
   if (state.finished || state.submitting) return;
   if (state.answers[qNo] === n) delete state.answers[qNo];   // 같은 보기를 다시 누르면 선택 취소
   else state.answers[qNo] = n;
+  persistAnswers();
+  refreshCard(qNo);
+  updateSheet();
+  scheduleSave();
+}
+
+// 주관식: 글자를 칠 때마다 호출 (화면을 다시 그리지 않고 표시만 갱신)
+function setTextAnswer(qNo, text) {
+  if (state.finished || state.submitting) return;
+  const v = String(text).slice(0, SHORT_MAX);
+  if (v.trim() === '') delete state.answers[qNo];
+  else state.answers[qNo] = v;
   persistAnswers();
   refreshCard(qNo);
   updateSheet();
@@ -514,7 +559,7 @@ function updateSheet() {
   $$('#sheet-grid .sheet-btn').forEach((btn) => {
     const idx = Number(btn.dataset.idx);
     const q = state.questions[idx];
-    const done = state.answers[q.q_no] != null;
+    const done = isAnswered(state.answers[q.q_no]);
     if (done) answered++;
     btn.classList.toggle('answered', done);
     btn.classList.toggle('current', idx >= start && idx < end);
@@ -600,7 +645,7 @@ function tick() {
 /* ---------- 제출 ---------- */
 async function onSubmitClick() {
   if (state.submitting || state.finished) return;
-  const blank = state.questions.filter((q) => state.answers[q.q_no] == null).map((q) => q.q_no);
+  const blank = state.questions.filter((q) => !isAnswered(state.answers[q.q_no])).map((q) => q.q_no);
   const lines = blank.length
     ? [`아직 풀지 않은 문제가 ${blank.length}개 있습니다.`, `미응답: ${blank.join(', ')}번`, '그래도 제출하시겠습니까?', '제출 후에는 수정할 수 없습니다.']
     : ['모든 문제에 답했습니다.', '제출 후에는 수정할 수 없습니다.'];
@@ -690,7 +735,7 @@ async function onResultSubmit(e) {
 function renderResult(d) {
   const items = d.items || [];
   const correct = items.filter((i) => i.is_correct).length;
-  const blank = items.filter((i) => i.my_answer == null).length;
+  const blank = items.filter(noAnswerOf).length;
   const wrong = items.length - correct - blank;
 
   $('#rs-title').textContent = d.exam_title;
@@ -701,8 +746,25 @@ function renderResult(d) {
   showView('view-result');
 }
 
+function noAnswerOf(it) {
+  return it.q_type === 'short' ? !isAnswered(it.my_text) : it.my_answer == null;
+}
+
+function renderShortResult(it) {
+  const mine = isAnswered(it.my_text) ? it.my_text : '(답을 쓰지 않았습니다)';
+  const accepted = (it.accepted_answers || []).join('  /  ');
+  return h('div', { class: 'short-result' },
+    h('div', { class: 'sr-row ' + (it.is_correct ? 'ok' : 'bad') },
+      h('span', { class: 'sr-label', text: '내 답' }),
+      h('span', { class: 'sr-value' + (isAnswered(it.my_text) ? '' : ' empty'), text: mine })),
+    h('div', { class: 'sr-row ok' },
+      h('span', { class: 'sr-label', text: it.accepted_answers && it.accepted_answers.length > 1 ? '정답(모두 인정)' : '정답' }),
+      h('span', { class: 'sr-value', text: accepted }))
+  );
+}
+
 function renderResultItem(it) {
-  const noAnswer = it.my_answer == null;
+  const noAnswer = noAnswerOf(it);
   const status = noAnswer ? 'blank' : (it.is_correct ? 'ok' : 'bad');
   const label = noAnswer ? '미응답' : (it.is_correct ? '정답' : '오답');
 
@@ -736,7 +798,7 @@ function renderResultItem(it) {
     h('p', { class: 'q-text', text: it.question }),
     it.passage ? h('div', { class: 'q-passage', text: it.passage }) : null,
     images.length ? h('div', { class: 'q-images' }, images) : null,
-    h('div', { class: 'rc-list' }, choices),
+    it.q_type === 'short' ? renderShortResult(it) : h('div', { class: 'rc-list' }, choices),
     it.explanation ? h('div', { class: 'explain' }, h('strong', { text: '해설' }), h('p', { text: it.explanation })) : null
   );
 }

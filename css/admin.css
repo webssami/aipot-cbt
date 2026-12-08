@@ -278,3 +278,10 @@ em.opt { color: var(--muted); font-style: normal; font-weight: 500; font-size: .
 }
 
 .stale-mark { color: #d97706; font-weight: 800; cursor: help; }
+
+/* ---------- 주관식 ---------- */
+.type-radios { display: flex; gap: 8px; flex-wrap: wrap; }
+.ans-radio.wide span { width: auto; padding: 0 16px; }
+#qe-short-part textarea { font-family: inherit; }
+#qe-short-part .hint { display: block; margin-top: 6px; }
+.table td.ctr { word-break: break-word; }
