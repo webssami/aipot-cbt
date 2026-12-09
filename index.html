@@ -54,7 +54,7 @@
       text-align: center;
       font-weight: 700;
     }
-    .level-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .level-grid { display: grid; /* grid-template-columns: 1fr 1fr; */ gap: 14px; }
     .level-card {
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
       padding: 26px 12px; border-radius: 16px; text-decoration: none; color: var(--text);
@@ -75,9 +75,9 @@
     <div class="landing-box">
       <span class="landing-badge">온라인 모의고사</span>
       <h1 class="landing-title"><span>AIPOT</span><br>모의고사</h1>
-      <p class="landing-desc">응시할 급수를 선택하세요.</p>
+      <p class="landing-desc"><!-- 응시할 급수를 선택하세요. --></p>
       <div class="level-grid">
-        <a class="level-card" href="exam.html?level=1"><strong>AIPOT 1급</strong><span>모의고사 응시하기</span></a>
+        <!-- <a class="level-card" href="exam.html?level=1"><strong>AIPOT 1급</strong><span>모의고사 응시하기</span></a> -->
         <a class="level-card" href="exam.html?level=2"><strong>AIPOT 2급</strong><span>모의고사 응시하기</span></a>
       </div>
     </div>
