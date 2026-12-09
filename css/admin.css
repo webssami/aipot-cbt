@@ -285,3 +285,32 @@ em.opt { color: var(--muted); font-style: normal; font-weight: 500; font-size: .
 #qe-short-part textarea { font-family: inherit; }
 #qe-short-part .hint { display: block; margin-top: 6px; }
 .table td.ctr { word-break: break-word; }
+
+/* ---------- 현재 연도·기수 / 기수별 성적표 ---------- */
+.cohort-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.cohort-panel { border-left: 4px solid var(--primary); }
+.rp-title { margin: 4px 0 14px; }
+.rp-main { font-size: 1.2rem; font-weight: 800; }
+.rp-sub { color: var(--muted); font-size: .92rem; margin-top: 2px; }
+.report-table { min-width: 0; }
+.report-table th, .report-table td { white-space: nowrap; }
+.report-table th.ctr { white-space: normal; min-width: 110px; }
+.report-table tfoot td { border-top: 2px solid #cbd5e1; background: #f8fafc; }
+.table td.ctr { text-align: center; }
+
+/* ---------- 출력: 성적표 표만 깔끔하게 종이에 ---------- */
+@page { size: A4 landscape; margin: 12mm; }
+@media print {
+  body.admin { background: #fff; }
+  .side, .topbar, .no-print, #app-notice, .modal { display: none !important; }
+  .admin-shell { display: block; }
+  .content { padding: 0; }
+  .panel { box-shadow: none; padding: 0; margin: 0; }
+  .table-wrap { overflow: visible; }
+  .report-table { width: 100%; font-size: 10pt; }
+  .report-table th, .report-table td { padding: 5px 6px; border: 1px solid #94a3b8; }
+  .report-table thead th { background: #e2e8f0 !important; color: #000; }
+  .report-table tfoot td { background: #f1f5f9 !important; }
+  .report-table tr { break-inside: avoid; }
+  .rp-title { margin-bottom: 8px; }
+}

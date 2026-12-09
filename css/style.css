@@ -43,6 +43,7 @@ img { max-width: 100%; height: auto; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
 .center { text-align: center; }
+#rs-name.muted{color: var(--primary); font-weight: 600;}
 
 :focus-visible { outline: 3px solid rgba(37, 99, 235, .45); outline-offset: 2px; }
 
@@ -348,3 +349,6 @@ main { padding: 28px 0 80px; }
 .sr-label { flex: none; min-width: 5.5em; font-size: 13px; font-weight: 700; color: var(--muted); }
 .sr-value { font-weight: 600; word-break: break-word; white-space: pre-wrap; }
 .sr-value.empty { color: var(--muted); font-weight: 400; }
+
+.cohort-bar { text-align: center; padding: 10px 16px; background: var(--primary); color: #fff; font-weight: 600; }
+.cohort-bar strong { font-size: 1.15rem; font-weight: 800; margin-right: 4px; }

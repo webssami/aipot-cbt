@@ -30,7 +30,7 @@ const state = {
 // 회차 목록이 새로 불러와질 때마다 실행할 함수들 (admin-questions.js, admin-results.js 가 등록)
 const examHooks = [];
 
-const SECTION_TITLES = { exams: '회차 관리', questions: '문제 등록', results: '응시자 점수' };
+const SECTION_TITLES = { exams: '회차 관리', questions: '문제 등록', results: '응시자 점수', report: '기수별 성적표' };
 
 /* =====================================================================
    작은 도구들
@@ -271,7 +271,7 @@ function renderRow(e) {
   return h('tr', null,
     h('td', null,
       h('div', { class: 'exam-name', text: e.title }),
-      h('div', { class: 'exam-sub', text: `시험일 ${fmtDate(e.exam_date)}` })),
+      h('div', { class: 'exam-sub', text: `${e.level || 2}급 · 시험일 ${fmtDate(e.exam_date)}` })),
     h('td', { class: 'num' }, e.question_count === 0
       ? h('span', { class: 'zero', text: '0문제' })
       : `${e.question_count}문제`),
@@ -309,19 +309,21 @@ function goSection(name, examId) {
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  ['exams', 'questions', 'results'].forEach((s) => $('#sec-' + s).classList.toggle('hidden', s !== name));
+  ['exams', 'questions', 'results', 'report'].forEach((s) => $('#sec-' + s).classList.toggle('hidden', s !== name));
   $('#page-title').textContent = SECTION_TITLES[name];
   showNotice('');
   window.scrollTo(0, 0);
   // 다른 화면에서 바뀐 내용(문제 수, 응시자 수)을 반영하도록 목록을 새로 받은 뒤 열기
   if (name === 'questions' && typeof QuestionsView !== 'undefined') loadExams().then(() => QuestionsView.open());
+  if (name === 'exams' && typeof CohortSetting !== 'undefined') CohortSetting.load();
+  if (name === 'report' && typeof ReportView !== 'undefined') loadExams().then(() => ReportView.open());
   if (name === 'results' && typeof ResultsView !== 'undefined') loadExams().then(() => ResultsView.open());
 }
 
 // 회차 선택 칸(select)을 현재 회차 목록으로 채우는 공용 함수
 function fillExamSelect(sel) {
   const prev = state.currentExamId;
-  sel.replaceChildren(...state.exams.map((e) => h('option', { value: e.id, text: `${e.title} (${fmtDate(e.exam_date)})` })));
+  sel.replaceChildren(...state.exams.map((e) => h('option', { value: e.id, text: `[${e.level || 2}급] ${e.title} (${fmtDate(e.exam_date)})` })));
   const exists = state.exams.some((e) => e.id === prev);
   state.currentExamId = exists ? prev : (state.exams[0] ? state.exams[0].id : null);
   if (state.currentExamId) sel.value = state.currentExamId;
@@ -384,6 +386,7 @@ async function onToggleOpen(exam, input) {
 function openExamModal(exam) {
   state.editingId = exam ? exam.id : null;
   $('#exam-modal-title').textContent = exam ? '회차 수정' : '새 회차 만들기';
+  $('#f-level').value = exam ? String(exam.level || 2) : '2';
   $('#f-title').value = exam ? exam.title : '';
   $('#f-date').value = exam ? exam.exam_date : todayKst();
   $('#f-minutes').value = exam ? fmtNum(exam.minutes_per_question) : '1';
@@ -414,7 +417,8 @@ async function onExamSave(e) {
     return;
   }
 
-  const fields = { title, exam_date: date, minutes_per_question: minutes };
+  const level = Number($('#f-level').value) === 1 ? 1 : 2;
+  const fields = { title, level, exam_date: date, minutes_per_question: minutes };
 
   // 이미 응시자가 있는 회차의 시간/날짜를 바꾸면 영향이 있어서 한 번 더 확인
   if (state.editingId) {

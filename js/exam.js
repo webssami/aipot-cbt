@@ -217,6 +217,15 @@ function closeLightbox() {
    1. 시작 화면
    ===================================================================== */
 
+// 주소의 ?level=1 또는 ?level=2 로 급수를 정합니다. (없으면 전체)
+const LEVEL = (() => {
+  try {
+    const v = new URLSearchParams(location.search).get('level');
+    return v === '1' || v === '2' ? Number(v) : null;
+  } catch (e) { return null; }
+})();
+const byLevel = (e) => LEVEL === null || Number(e.level || 2) === LEVEL;
+
 async function loadActiveExams() {
   const box = $('#exam-list');
   const { data, error } = await db.rpc('get_active_exams');
@@ -225,7 +234,7 @@ async function loadActiveExams() {
     box.replaceChildren(h('p', { class: 'error', text: '회차 목록을 불러오지 못했습니다. ' + errText(error) }));
     return;
   }
-  state.exams = data || [];
+  state.exams = (data || []).filter(byLevel);
   if (state.exams.length === 0) {
     box.replaceChildren(h('p', { class: 'muted', text: '지금 응시할 수 있는 모의고사가 없습니다.' }));
     return;
@@ -259,13 +268,14 @@ async function loadReleasedExams() {
     sel.replaceChildren(h('option', { value: '', text: '불러오지 못했습니다' }));
     return;
   }
-  if (!data || data.length === 0) {
+  const list = (data || []).filter(byLevel);
+  if (list.length === 0) {
     sel.replaceChildren(h('option', { value: '', text: '아직 답안이 공개된 회차가 없습니다' }));
     sel.disabled = true;
     $('#btn-result').disabled = true;
     return;
   }
-  sel.replaceChildren(...data.map((e) => h('option', { value: e.id, text: `${e.title} (${fmtDate(e.exam_date)})` })));
+  sel.replaceChildren(...list.map((e) => h('option', { value: e.id, text: `${e.title} (${fmtDate(e.exam_date)})` })));
   sel.disabled = false;
   $('#btn-result').disabled = false;
 }
@@ -296,6 +306,18 @@ async function onResume() {
     }
     showNotice(errText(r.error), true);
   }
+}
+
+// 관리자가 선택해 둔 현재 연도·기수를 화면 맨 위에 보여 줍니다. (학생은 바꿀 수 없음)
+async function loadCohortBar() {
+  const bar = $('#cohort-bar');
+  if (!bar) return;
+  try {
+    const { data, error } = await db.rpc('get_current_cohort');
+    if (error || !data || !data.year || !data.no) { bar.classList.add('hidden'); return; }
+    $('#cohort-text').textContent = `${data.year}년 ${data.no}기`;
+    bar.classList.remove('hidden');
+  } catch (e) { bar.classList.add('hidden'); }
 }
 
 async function onStart(e) {
@@ -861,7 +883,12 @@ async function init() {
   }
   bindEvents();
   checkResumeBanner();
-  await Promise.all([loadActiveExams(), loadReleasedExams()]);
+  if (LEVEL) {
+    document.title = `AIPOT ${LEVEL}급 모의고사`;
+    const logo = document.querySelector('.logo');
+    if (logo) { logo.childNodes[0].textContent = `AIPOT ${LEVEL}급 `; logo.href = `exam.html?level=${LEVEL}`; }
+  }
+  await Promise.all([loadCohortBar(), loadActiveExams(), loadReleasedExams()]);
 }
 
 // bindEvents 는 연결이 정상일 때만 실행됩니다.

@@ -63,7 +63,7 @@ const ResultsView = (() => {
     if (!has) {
       R.subs = []; R.questions = [];
       fill($('#r-stats'));
-      fill($('#r-rows'), h('tr', null, h('td', { colspan: '9', class: 'empty', text: '먼저 [회차 관리]에서 회차를 만들어 주세요.' })));
+      fill($('#r-rows'), h('tr', null, h('td', { colspan: '10', class: 'empty', text: '먼저 [회차 관리]에서 회차를 만들어 주세요.' })));
       return;
     }
     await load();
@@ -83,7 +83,7 @@ const ResultsView = (() => {
   async function load() {
     const examId = R.examId;
     R.loading = true;
-    fill($('#r-rows'), h('tr', null, h('td', { colspan: '9', class: 'empty', text: '불러오는 중…' })));
+    fill($('#r-rows'), h('tr', null, h('td', { colspan: '10', class: 'empty', text: '불러오는 중…' })));
 
     // 시간이 지난 미제출자를 먼저 자동 제출 처리 (실패해도 목록은 계속 보여 줌)
     const fin = await db.rpc('admin_finalize_expired', { p_exam_id: examId });
@@ -91,7 +91,7 @@ const ResultsView = (() => {
 
     const [subRes, qRes] = await Promise.all([
       fetchAll(() => db.from('submissions')
-        .select('id,name,email,answers,started_at,submitted_at,total_score,max_score,auto_submitted')
+        .select('id,name,email,cohort_year,cohort_no,answers,started_at,submitted_at,total_score,max_score,auto_submitted')
         .eq('exam_id', examId).order('id')),
       fetchAll(() => db.from('questions').select('id,q_no,q_type,question,answer,accepted_answers,score').eq('exam_id', examId).order('q_no'))
     ]);
@@ -100,13 +100,14 @@ const ResultsView = (() => {
 
     if (subRes.error || qRes.error) {
       await handleFailure(subRes.error || qRes.error);
-      fill($('#r-rows'), h('tr', null, h('td', { colspan: '9', class: 'empty' },
+      fill($('#r-rows'), h('tr', null, h('td', { colspan: '10', class: 'empty' },
         '응시 기록을 불러오지 못했습니다. ', h('button', { type: 'button', class: 'btn small', onclick: load }, '다시 시도'))));
       return;
     }
 
     R.questions = qRes.data;
     R.subs = subRes.data.map(enrich);
+    fillCohortFilters();
     if (fin.data > 0) showNotice(`시간이 지나 제출하지 않은 응시자 ${fin.data}명을 자동 제출 처리했습니다.`);
     render();
   }
@@ -135,9 +136,29 @@ const ResultsView = (() => {
   /* ---------------------------------------------------------------
      화면 그리기
      --------------------------------------------------------------- */
+  // 연도·기수 선택에 맞는 응시자만 (통계와 목록, CSV 모두 이 범위를 따릅니다)
+  function cohortRows() {
+    const y = $('#r-year').value, c = $('#r-cohort').value;
+    return R.subs.filter((s) => (!y || String(s.cohort_year) === y) && (!c || String(s.cohort_no) === c));
+  }
+
+  // 불러온 응시 기록에 있는 연도·기수만 선택지로 보여 줍니다. (기록이 없는 옛 응시자는 "미지정")
+  function fillCohortFilters() {
+    const ySel = $('#r-year'), cSel = $('#r-cohort');
+    const prevY = ySel.value, prevC = cSel.value;
+    const years = [...new Set(R.subs.map((s) => s.cohort_year).filter((v) => v != null))].sort((a, b) => b - a);
+    const cohorts = [...new Set(R.subs.map((s) => s.cohort_no).filter((v) => v != null))].sort((a, b) => a - b);
+    ySel.replaceChildren(h('option', { value: '', text: '전체' }), ...years.map((y) => h('option', { value: String(y), text: `${y}년` })));
+    cSel.replaceChildren(h('option', { value: '', text: '전체' }), ...cohorts.map((n) => h('option', { value: String(n), text: `${n}기` })));
+    ySel.value = years.map(String).includes(prevY) ? prevY : '';
+    cSel.value = cohorts.map(String).includes(prevC) ? prevC : '';
+  }
+
+  const cohortLabel = (s) => (s.cohort_year != null && s.cohort_no != null ? `${s.cohort_year}년 ${s.cohort_no}기` : '-');
+
   function visibleRows() {
     const q = $('#r-search').value.trim().toLowerCase();
-    let rows = R.subs.filter((s) => !q || s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q));
+    let rows = cohortRows().filter((s) => !q || s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q));
     const sort = $('#r-sort').value;
     const byName = (a, b) => a.name.localeCompare(b.name, 'ko');
     const scoreKey = (s, dir) => (s.score === null ? (dir === 'desc' ? -1 : Infinity) : s.score);   // 미제출은 맨 뒤
@@ -158,8 +179,9 @@ const ResultsView = (() => {
   }
 
   function render() {
-    const done = R.subs.filter((s) => s.submitted);
-    const going = R.subs.length - done.length;
+    const scope = cohortRows();
+    const done = scope.filter((s) => s.submitted);
+    const going = scope.length - done.length;
     const max = R.questions.reduce((m, q) => m + Number(q.score || 0), 0);
     let avg = '-', hi = '-', lo = '-';
     if (done.length) {
@@ -183,11 +205,11 @@ const ResultsView = (() => {
 
     const rows = visibleRows();
     if (R.subs.length === 0) {
-      fill($('#r-rows'), h('tr', null, h('td', { colspan: '9', class: 'empty', text: '아직 응시한 사람이 없습니다.' })));
+      fill($('#r-rows'), h('tr', null, h('td', { colspan: '10', class: 'empty', text: '아직 응시한 사람이 없습니다.' })));
       return;
     }
     if (rows.length === 0) {
-      fill($('#r-rows'), h('tr', null, h('td', { colspan: '9', class: 'empty', text: '검색 결과가 없습니다.' })));
+      fill($('#r-rows'), h('tr', null, h('td', { colspan: '10', class: 'empty', text: '검색 결과가 없습니다.' })));
       return;
     }
     fill($('#r-rows'), rows.map((s, i) => renderRow(s, i)));
@@ -205,6 +227,7 @@ const ResultsView = (() => {
       h('td', { class: 'num muted', text: String(i + 1) }),
       h('td', { class: 'strong', text: s.name }),
       h('td', { class: 'muted', text: s.email }),
+      h('td', { class: 'ctr', text: cohortLabel(s) }),
       h('td', { class: 'num strong' },
         s.submitted ? `${fmtNum(s.score)} / ${fmtNum(maxScore)}` : '-',
         s.stale ? h('span', { class: 'stale-mark', title: '정답·배점이 바뀌어 재채점이 필요합니다', text: ' ⚠' }) : null),
@@ -224,7 +247,7 @@ const ResultsView = (() => {
      --------------------------------------------------------------- */
   function openDetail(s) {
     R.detail = s;
-    $('#detail-title').textContent = `${s.name} (${s.email})`;
+    $('#detail-title').textContent = `${s.name} (${s.email})` + (cohortLabel(s) !== '-' ? ` · ${cohortLabel(s)}` : '');
     const parts = [];
     if (s.submitted) {
       parts.push(`점수 ${fmtNum(s.score)} / ${fmtNum(s.max_score)}점`);
@@ -323,12 +346,12 @@ const ResultsView = (() => {
   function onCsv() {
     const rows = visibleRows();
     if (rows.length === 0) { showNotice('내려받을 응시 기록이 없습니다.', true); return; }
-    const header = ['이름', '이메일', '점수', '만점', '정답 수', '문항 수', '상태', '시작 시각', '제출 시각', '소요 시간(초)']
+    const header = ['이름', '이메일', '연도', '기수', '점수', '만점', '정답 수', '문항 수', '상태', '시작 시각', '제출 시각', '소요 시간(초)']
       .concat(R.questions.map((q) => `${q.q_no}번 ${q.q_type === 'short' ? '답(주관식)' : '선택'}`));
     const lines = [header];
     for (const s of rows) {
       lines.push([
-        s.name, s.email,
+        s.name, s.email, s.cohort_year == null ? '' : s.cohort_year, s.cohort_no == null ? '' : s.cohort_no,
         s.submitted ? s.score : '', s.submitted ? Number(s.max_score) : '',
         s.submitted ? s.correct : '', R.questions.length,
         s.submitted ? (s.auto_submitted ? '자동 제출' : '제출 완료') : '응시 중',
@@ -365,6 +388,8 @@ const ResultsView = (() => {
   $('#r-btn-csv').addEventListener('click', onCsv);
   $('#r-search').addEventListener('input', render);
   $('#r-sort').addEventListener('change', render);
+  $('#r-year').addEventListener('change', render);
+  $('#r-cohort').addEventListener('change', render);
   $('#detail-wrong-only').addEventListener('change', renderDetailRows);
   $('#detail-close').addEventListener('click', () => $('#detail-modal').classList.add('hidden'));
 
